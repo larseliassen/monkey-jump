@@ -2,16 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Monkey Jump</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #1d2b3a; display: flex; align-items: center; justify-content: center; font-family: sans-serif; color: #fff; }
-  canvas { background: #87ceeb; border: 4px solid #333; max-width: 100vw; max-height: 80vh; }
-  #hint { position: absolute; bottom: 12px; width: 100%; text-align: center; opacity: .7; }
+  html, body { margin: 0; height: 100%; background: #1d2b3a; font-family: sans-serif; color: #fff; overflow: hidden; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; }
+  canvas { background: #87ceeb; border: 4px solid #333; width: 100%; max-width: 800px; height: auto; aspect-ratio: 2 / 1; display: block; box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #hint { margin-top: 10px; text-align: center; opacity: .7; font-size: clamp(11px, 2.6vw, 16px); }
 </style>
 </head>
 <body>
 <canvas id="c" width="800" height="400"></canvas>
-<div id="hint">SPACE / UP / click to jump &middot; jump over crates and moles, squash turtles, touch the rainbow bathtub to turn giraffe and collect coins &middot; P to pause &middot; every 10 jumps = BONUS ROUND</div>
+<div id="hint">Tap or SPACE to jump &middot; jump crates and moles, squash turtles, touch the rainbow tub for coins &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -104,13 +107,15 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); jump(); }
   if (e.code === 'KeyP' && state === 'running') paused = !paused;
 });
-canvas.addEventListener('mousedown', e => {
-  if (state === 'select') {
-    const r = canvas.getBoundingClientRect();
-    const mx = (e.clientX - r.left) * (W / r.width);
-    chooseCharacter(mx < W / 2 ? 0 : 1);
-    return;
-  }
+// pointerdown covers mouse, touch and pen; touch-action:none stops scrolling on the canvas
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * (W / r.width);
+  const my = (e.clientY - r.top) * (H / r.height);
+  if (state === 'select') { chooseCharacter(mx < W / 2 ? 0 : 1); return; }
+  if (mx > W - 80 && my < 60 && (state === 'running' || paused)) { paused = !paused; return; }
+  if (paused) { paused = false; return; }
   jump();
 });
 
@@ -496,7 +501,7 @@ function drawSelect() {
   }
 
   ctx.fillStyle = '#fff'; ctx.font = '16px sans-serif';
-  ctx.fillText('Click a card or press 1 / 2 · arrows to pick · SPACE to start', W / 2, H - 24);
+  ctx.fillText('Tap a card or press 1 / 2 · arrows to pick · SPACE to start', W / 2, H - 24);
   ctx.textAlign = 'left';
 }
 
@@ -644,7 +649,13 @@ function draw() {
     ctx.textAlign = 'left';
   }
 
-  if (state === 'ready') drawOverlay('MONKEY JUMP', 'Press SPACE to start');
+  if (state === 'running' || paused) {
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; rr(W - 70, 10, 60, 40, 8); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(paused ? '▶' : 'II', W - 40, 36);
+    ctx.textAlign = 'left';
+  }
+  if (state === 'ready') drawOverlay('MONKEY JUMP', 'Press SPACE or tap to start');
   if (state === 'over') drawOverlay('GAME OVER', 'Score ' + score + ' — press SPACE to retry');
   if (paused) drawOverlay('PAUSED', 'Press P to resume');
 }
