@@ -7,10 +7,10 @@
 <title>Monkey Jump</title>
 <style>
   html, body { margin: 0; height: 100%; background: #1d2b3a; font-family: sans-serif; color: #fff; overflow: hidden; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; }
-  canvas { background: #87ceeb; border: 0; display: block; margin: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
-  #hint { margin-top: 10px; text-align: center; opacity: .7; font-size: clamp(11px, 2.6vw, 16px); }
-  @media (pointer: coarse) { body { padding: 0; } #hint { display: none; } }
+  body { display: block; }
+  canvas { background: #87ceeb; border: 0; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 4px; text-align: center; opacity: .6; font-size: 12px; pointer-events: none; }
+  @media (pointer: coarse) { #hint { display: none; } }
 </style>
 </head>
 <body>
@@ -19,17 +19,33 @@
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-const W = canvas.width, H = canvas.height;
+// Logical play area. W and H follow the window shape; GROUND sits 70 units above the bottom edge.
+let W = 800, H = 400, GROUND = 330;
+const BASE_W = 800, BASE_H = 400;
 
-// Scale the canvas to fill the window while keeping the 2:1 aspect (letterboxed on the other axis)
-const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+// Fill the whole window. One logical dimension is always exactly 800x400; the other stretches to the window.
 function fitCanvas() {
-  const s = Math.min(window.innerWidth / W, window.innerHeight / H, 3);
-  canvas.style.width = Math.floor(W * s) + 'px';
-  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const s = Math.min(vw / BASE_W, vh / BASE_H);      // logical unit -> CSS px
+  W = vw / s; H = vh / s;
+  const newGround = H - 70;
+  const dy = newGround - GROUND;
+  GROUND = newGround;
+  canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
+  canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+  ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);   // draw in logical units, crisp on hi-dpi
+  return dy;
 }
-window.addEventListener('resize', fitCanvas);
-window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 300));
+// Called on resize: keep the monkey and everything on screen at the same height above the ground
+function onResize() {
+  const dy = fitCanvas();
+  monkey.y += dy;
+  for (const o of obstacles) o.y += dy;
+}
+window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', () => setTimeout(onResize, 300));
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
 fitCanvas();
 
 // On touch devices: go fullscreen and try to lock landscape (both need a user gesture, so this runs from the first tap)
@@ -42,9 +58,8 @@ async function enterFullscreen() {
       await screen.orientation.lock('landscape').catch(() => {});
     }
   } catch (err) { /* fullscreen refused: keep the fitted canvas */ }
-  fitCanvas();
+  onResize();
 }
-const GROUND = 330;
 const GRAVITY = 0.7, JUMP_V = -13;
 
 const monkey = { x: 120, y: GROUND, w: 40, h: 50, vy: 0, onGround: true, runT: 0, salto: 0, chute: false };
