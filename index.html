@@ -27,9 +27,16 @@ let jumpCount = 0, bonusFrames = 0;   // bonus starts every 10 jumps and lasts B
 const BONUS_LEN = 480;                // ~8 seconds at 60 fps
 
 // PNG sprites (background removed) and per-character size: drawH = on-screen height, w/h = collision box
-const SPRITES = { monkey: new Image(), capybara: new Image() };
-SPRITES.monkey.src = 'sprites/monkey.png';
-SPRITES.capybara.src = 'sprites/capybara.png';
+// Frames per character: [stand, stride A, stride B] (background removed, shared baseline)
+const FRAME_FILES = {
+  monkey:   ['sprites/monkey_stand.png', 'sprites/monkey_a.png', 'sprites/monkey_b.png'],
+  capybara: ['sprites/capybara_stand.png', 'sprites/capybara_a.png', 'sprites/capybara_b.png'],
+};
+const SPRITES = {};
+for (const k of Object.keys(FRAME_FILES)) {
+  SPRITES[k] = FRAME_FILES[k].map(src => { const i = new Image(); i.src = src; return i; });
+}
+const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
 const HERO = {
   monkey:   { w: 36, h: 58, drawH: 74 },
   capybara: { w: 74, h: 46, drawH: 58 },
@@ -344,11 +351,12 @@ function drawSprite(img, cx, bottomY, drawH) {
   ctx.drawImage(img, cx - dw / 2, bottomY - drawH, dw, drawH);
 }
 function drawHero(m) {
-  const img = SPRITES[character];
+  const frames = SPRITES[character];
   const cfg = HERO[character];
-  const bob = m.onGround ? Math.abs(Math.sin(m.runT)) * 3 : 0;
+  let idx = 0;
+  if (m.onGround) idx = RUN_CYCLE[Math.floor(m.runT * 0.6) % RUN_CYCLE.length];
   if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(m.x + m.w / 2, GROUND + 2, m.w * 0.5, 4); ctx.fill(); }
-  drawSprite(img, m.x + m.w / 2, m.y + m.h - bob, cfg.drawH);
+  drawSprite(frames[idx], m.x + m.w / 2, m.y + m.h, cfg.drawH);
 }
 
 // ---------- capybara sprite (legacy vector version, unused) ----------
@@ -422,7 +430,7 @@ function drawSelect() {
     // preview sprite
     const names2 = ['monkey', 'capybara'];
     const pv = names2[i];
-    drawSprite(SPRITES[pv], cx, cy + 170, HERO[pv].drawH * 1.6);
+    drawSprite(SPRITES[pv][0], cx, cy + 170, HERO[pv].drawH * 1.6);
 
     ctx.fillStyle = '#222'; ctx.font = 'bold 22px sans-serif';
     ctx.fillText((i + 1) + '. ' + names[i], cx, cy + ch - 16);
