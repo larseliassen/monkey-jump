@@ -8,8 +8,9 @@
 <style>
   html, body { margin: 0; height: 100%; background: #1d2b3a; font-family: sans-serif; color: #fff; overflow: hidden; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; }
-  canvas { background: #87ceeb; border: 4px solid #333; width: 100%; max-width: 800px; height: auto; aspect-ratio: 2 / 1; display: block; box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { background: #87ceeb; border: 0; display: block; margin: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
   #hint { margin-top: 10px; text-align: center; opacity: .7; font-size: clamp(11px, 2.6vw, 16px); }
+  @media (pointer: coarse) { body { padding: 0; } #hint { display: none; } }
 </style>
 </head>
 <body>
@@ -19,6 +20,30 @@
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const W = canvas.width, H = canvas.height;
+
+// Scale the canvas to fill the window while keeping the 2:1 aspect (letterboxed on the other axis)
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+function fitCanvas() {
+  const s = Math.min(window.innerWidth / W, window.innerHeight / H, 3);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 300));
+fitCanvas();
+
+// On touch devices: go fullscreen and try to lock landscape (both need a user gesture, so this runs from the first tap)
+async function enterFullscreen() {
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      await screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch (err) { /* fullscreen refused: keep the fitted canvas */ }
+  fitCanvas();
+}
 const GROUND = 330;
 const GRAVITY = 0.7, JUMP_V = -13;
 
@@ -69,7 +94,7 @@ function setForm(name) {
 
 function reset() {
   giraffeLeft = 0; coinsGot = 0; applyHero(character); monkey.chute = false;
-  monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true; monkey.salto = 0; speed = 5; score = 0; spawnTimer = 80; frame = 0;
+  monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true; monkey.salto = 0; obstacles = []; speed = 5; score = 0; spawnTimer = 80; frame = 0;
   jumpCount = 0; bonusFrames = 0;
   clouds = [{x:200,y:60,s:1},{x:500,y:40,s:1.2},{x:700,y:95,s:0.8}];
   state = 'running';
@@ -110,6 +135,7 @@ document.addEventListener('keydown', e => {
 // pointerdown covers mouse, touch and pen; touch-action:none stops scrolling on the canvas
 canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
+  if (IS_TOUCH && !document.fullscreenElement) enterFullscreen();
   const r = canvas.getBoundingClientRect();
   const mx = (e.clientX - r.left) * (W / r.width);
   const my = (e.clientY - r.top) * (H / r.height);
