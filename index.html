@@ -11,7 +11,7 @@
 </head>
 <body>
 <canvas id="c" width="800" height="400"></canvas>
-<div id="hint">SPACE / UP / click to jump &middot; jump over crates and moles, land on turtles to squash them &middot; P to pause &middot; every 10 jumps = BONUS ROUND</div>
+<div id="hint">SPACE / UP / click to jump &middot; jump over crates and moles, squash turtles, touch the rainbow bathtub to turn giraffe and collect coins &middot; P to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -25,22 +25,29 @@ let speed, score, best = 0, state, spawnTimer, frame, clouds, paused = false;
 let character = 'monkey', selected = 0;
 let jumpCount = 0, bonusFrames = 0;   // bonus starts every 10 jumps and lasts BONUS_LEN frames
 const BONUS_LEN = 480;                // ~8 seconds at 60 fps
+let giraffeLeft = 0, coinsGot = 0;    // giraffe phase after touching the rainbow bathtub
+const GIRAFFE_LEN = 600;              // ~10 seconds
 
 // PNG sprites (background removed) and per-character size: drawH = on-screen height, w/h = collision box
 // Frames per character: [stand, stride A, stride B] (background removed, shared baseline)
 const FRAME_FILES = {
   monkey:   ['sprites/monkey_stand.png', 'sprites/monkey_a.png', 'sprites/monkey_b.png'],
   capybara: ['sprites/capybara_stand.png', 'sprites/capybara_a.png', 'sprites/capybara_b.png'],
+  giraffe:  ['sprites/giraffe_stand.png', 'sprites/giraffe_a.png', 'sprites/giraffe_b.png'],
 };
 const SPRITES = {};
 for (const k of Object.keys(FRAME_FILES)) {
   SPRITES[k] = FRAME_FILES[k].map(src => { const i = new Image(); i.src = src; return i; });
 }
+const OBJ = { tub: new Image(), coin: new Image() };
+OBJ.tub.src = 'sprites/tub.png';
+OBJ.coin.src = 'sprites/coin.png';
 const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
 const SALTO_FRAMES = 24;          // length of the salto after stomping a turtle
 const HERO = {
   monkey:   { w: 36, h: 58, drawH: 74 },
   capybara: { w: 74, h: 46, drawH: 58 },
+  giraffe:  { w: 52, h: 100, drawH: 118 },
 };
 function applyHero(name) {
   const cfg = HERO[name];
@@ -48,7 +55,15 @@ function applyHero(name) {
   monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true;
 }
 
+// swap hitbox size but keep the feet where they are
+function setForm(name) {
+  const bottom = monkey.y + monkey.h;
+  monkey.w = HERO[name].w; monkey.h = HERO[name].h;
+  monkey.y = bottom - monkey.h;
+}
+
 function reset() {
+  giraffeLeft = 0; coinsGot = 0; applyHero(character);
   monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true; monkey.salto = 0; speed = 5; score = 0; spawnTimer = 80; frame = 0;
   jumpCount = 0; bonusFrames = 0;
   clouds = [{x:200,y:60,s:1},{x:500,y:40,s:1.2},{x:700,y:95,s:0.8}];
@@ -61,9 +76,12 @@ function jump() {
   if (state === 'ready') { state = 'running'; }
   if (state === 'over') { reset(); return; }
   if (monkey.onGround && state === 'running') {
-    monkey.vy = JUMP_V; monkey.onGround = false;
+    monkey.vy = giraffeLeft > 0 ? JUMP_V * 1.25 : JUMP_V; monkey.onGround = false;
     jumpCount++;
-    if (jumpCount % 10 === 0) bonusFrames = BONUS_LEN;
+    if (jumpCount % 10 === 0) {
+      bonusFrames = BONUS_LEN;
+      obstacles.push({ type: 'tub', x: W + 10, y: GROUND - 60, w: 139, h: 60, passed: true });
+    }
   }
 }
 
@@ -101,6 +119,13 @@ function spawn() {
     obstacles.push({ type: 'crate', x: W + 10, y: GROUND - s, w: s, h: s, passed: false });
   } else {
     obstacles.push({ type: 'turtle', x: W + 10, y: GROUND - 28, w: 56, h: 28, passed: false, t: 0 });
+  }
+}
+
+function spawnCoinGroup() {
+  const baseY = GROUND - 40 - (50 + Math.random() * 110);   // coins 50-160px above ground
+  for (let i = 0; i < 3; i++) {
+    obstacles.push({ type: 'coin', x: W + 10 + i * 46, y: baseY, w: 40, h: 40, passed: true, t: 0 });
   }
 }
 
@@ -351,8 +376,9 @@ function drawSprite(img, cx, bottomY, drawH) {
   ctx.drawImage(img, cx - dw / 2, bottomY - drawH, dw, drawH);
 }
 function drawHero(m) {
-  const frames = SPRITES[character];
-  const cfg = HERO[character];
+  const form = giraffeLeft > 0 ? 'giraffe' : character;
+  const frames = SPRITES[form];
+  const cfg = HERO[form];
   const cx = m.x + m.w / 2;
   if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(cx, GROUND + 2, m.w * 0.5, 4); ctx.fill(); }
   if (m.salto > 0) {
@@ -478,6 +504,17 @@ function drawMole(o) {
   for (const dx of [-12, -4, 6, 13]) { circ(cx + dx, GROUND - 1, 1.6); ctx.fill(); }
 }
 
+// ---------- rainbow bathtub and coin ----------
+function drawTub(o) {
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(o.x + o.w / 2, GROUND + 2, o.w / 2 - 4, 4); ctx.fill();
+  if (OBJ.tub.complete) ctx.drawImage(OBJ.tub, o.x, o.y, o.w, o.h);
+}
+
+function drawCoin(o) {
+  const by = o.y + Math.sin((frame + o.x) * 0.08) * 3;
+  if (OBJ.coin.complete) ctx.drawImage(OBJ.coin, o.x, by, o.w, o.h);
+}
+
 function drawOverlay(title, sub) {
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
@@ -501,14 +538,20 @@ function update() {
 
   for (const c of clouds) { c.x -= 0.5; if (c.x < -90) c.x = W + 60; }
 
-  spawnTimer--;
-  if (spawnTimer <= 0) {
-    spawn();
-    spawnTimer = 60 + Math.random() * 70 - Math.min(score, 40);
-    if (spawnTimer < 45) spawnTimer = 45;
+  if (giraffeLeft > 0) {
+    if (frame % 45 === 0) spawnCoinGroup();
+    giraffeLeft--;
+    if (giraffeLeft === 0) setForm(character);
+  } else {
+    spawnTimer--;
+    if (spawnTimer <= 0) {
+      spawn();
+      spawnTimer = 60 + Math.random() * 70 - Math.min(score, 40);
+      if (spawnTimer < 45) spawnTimer = 45;
+    }
   }
 
-  if (bonusFrames > 0 && Math.random() < 0.015 && obstacles.every(o => o.x < W - 160)) {
+  if (giraffeLeft === 0 && bonusFrames > 0 && Math.random() < 0.015 && obstacles.every(o => o.x < W - 160)) {
     obstacles.push({ type: 'mole', x: W + 10, y: GROUND - 30, w: 34, h: 30, passed: false, t: Math.random() * 100 });
   }
   if (bonusFrames > 0) bonusFrames--;
@@ -517,6 +560,20 @@ function update() {
     o.x -= speed;
     if (o.type === 'turtle' || o.type === 'mole') o.t++;
     if (!o.passed && o.x + o.w < monkey.x) { o.passed = true; score++; }
+    if (o.type === 'coin') {
+      if (!o.dead && rect(monkey, o)) { o.dead = true; coinsGot++; score++; }
+      continue;
+    }
+    if (o.type === 'tub') {
+      if (!o.dead && rect(monkey, o)) {
+        // splash: become a giraffe, clear the hazards, start the coin phase
+        o.dead = true;
+        for (const h of obstacles) if (h.type !== 'coin') h.dead = true;
+        giraffeLeft = GIRAFFE_LEN; setForm('giraffe');
+        monkey.vy = -8; monkey.onGround = false;
+      }
+      continue;
+    }
     if (o.type === 'turtle' && !o.dead && rect(monkey, o) && monkey.vy > 0 && prevBottom <= o.y + 4) {
       // stomp: land on the turtle, bounce, do a salto, squash it
       o.dead = true; o.passed = true; score += 2;
@@ -533,7 +590,13 @@ function update() {
 function draw() {
   drawBackground();
   if (state === 'select') { drawSelect(); return; }
-  for (const o of obstacles) o.type === 'crate' ? drawCrate(o) : o.type === 'mole' ? drawMole(o) : drawTurtle(o);
+  for (const o of obstacles) {
+    if (o.type === 'crate') drawCrate(o);
+    else if (o.type === 'mole') drawMole(o);
+    else if (o.type === 'tub') drawTub(o);
+    else if (o.type === 'coin') drawCoin(o);
+    else drawTurtle(o);
+  }
   drawHero(monkey);
 
   ctx.font = 'bold 22px sans-serif';
@@ -548,6 +611,12 @@ function draw() {
     ctx.textAlign = 'center'; ctx.font = 'bold 30px sans-serif';
     ctx.fillStyle = `hsl(${(frame * 8) % 360},100%,60%)`;
     ctx.fillText('BONUS ROUND!', W / 2, 60);
+    ctx.textAlign = 'left';
+  }
+
+  if (giraffeLeft > 0) {
+    ctx.textAlign = 'center'; ctx.font = 'bold 26px sans-serif'; ctx.fillStyle = '#ffd34d';
+    ctx.fillText('GIRAFFE! Coins: ' + coinsGot + '  (' + Math.ceil(giraffeLeft / 60) + 's)', W / 2, 104);
     ctx.textAlign = 'left';
   }
 
