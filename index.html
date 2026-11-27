@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Monkey Jump</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d2b3a; display: flex; align-items: center; justify-content: center; font-family: sans-serif; color: #fff; }
+  canvas { background: #87ceeb; border: 4px solid #333; max-width: 100vw; max-height: 80vh; }
+  #hint { position: absolute; bottom: 12px; width: 100%; text-align: center; opacity: .7; }
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="400"></canvas>
+<div id="hint">SPACE / UP / click to jump &middot; jump over crates, turtles and moles &middot; P to pause &middot; every 10 jumps = BONUS ROUND</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const GROUND = 330;
+const GRAVITY = 0.7, JUMP_V = -13;
+
+const monkey = { x: 120, y: GROUND, w: 40, h: 50, vy: 0, onGround: true, runT: 0 };
+let obstacles = [];
+let speed, score, best = 0, state, spawnTimer, frame, clouds, paused = false;
+let character = 'monkey', selected = 0;
+let jumpCount = 0, bonusFrames = 0;   // bonus starts every 10 jumps and lasts BONUS_LEN frames
+const BONUS_LEN = 480;                // ~8 seconds at 60 fps
+
+// PNG sprites (background removed) and per-character size: drawH = on-screen height, w/h = collision box
+const SPRITES = { monkey: new Image(), capybara: new Image() };
+SPRITES.monkey.src = 'sprites/monkey.png';
+SPRITES.capybara.src = 'sprites/capybara.png';
+const HERO = {
+  monkey:   { w: 36, h: 58, drawH: 74 },
+  capybara: { w: 74, h: 46, drawH: 58 },
+};
+function applyHero(name) {
+  const cfg = HERO[name];
+  monkey.w = cfg.w; monkey.h = cfg.h;
+  monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true;
+}
+
+function reset() {
+  monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true;
+  obstacles = []; speed = 5; score = 0; spawnTimer = 80; frame = 0;
+  jumpCount = 0; bonusFrames = 0;
+  clouds = [{x:200,y:60,s:1},{x:500,y:40,s:1.2},{x:700,y:95,s:0.8}];
+  state = 'running';
+}
+reset();
+state = 'select';
+
+function jump() {
+  if (state === 'ready') { state = 'running'; }
+  if (state === 'over') { reset(); return; }
+  if (monkey.onGround && state === 'running') {
+    monkey.vy = JUMP_V; monkey.onGround = false;
+    jumpCount++;
+    if (jumpCount % 10 === 0) bonusFrames = BONUS_LEN;
+  }
+}
+
+function chooseCharacter(i) {
+  character = i === 0 ? 'monkey' : 'capybara';
+  applyHero(character);
+  state = 'ready';
+}
+
+document.addEventListener('keydown', e => {
+  if (state === 'select') {
+    if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) selected = 1 - selected;
+    else if (e.code === 'Digit1') selected = 0;
+    else if (e.code === 'Digit2') selected = 1;
+    else if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); chooseCharacter(selected); }
+    return;
+  }
+  if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); jump(); }
+  if (e.code === 'KeyP' && state === 'running') paused = !paused;
+});
+canvas.addEventListener('mousedown', e => {
+  if (state === 'select') {
+    const r = canvas.getBoundingClientRect();
+    const mx = (e.clientX - r.left) * (W / r.width);
+    chooseCharacter(mx < W / 2 ? 0 : 1);
+    return;
+  }
+  jump();
+});
+
+function spawn() {
+  const r = Math.random();
+  if (r < 0.55) {
+    const s = 36 + Math.floor(Math.random() * 14);
+    obstacles.push({ type: 'crate', x: W + 10, y: GROUND - s, w: s, h: s, passed: false });
+  } else {
+    obstacles.push({ type: 'turtle', x: W + 10, y: GROUND - 28, w: 56, h: 28, passed: false, t: 0 });
+  }
+}
+
+function rect(a, b, pad = 6) {
+  return a.x + pad < b.x + b.w - pad && a.x + a.w - pad > b.x + pad &&
+         a.y + pad < b.y + b.h - pad && a.y + a.h - pad > b.y + pad;
+}
+
+// ---------- drawing helpers ----------
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function ell(x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); }
+function circ(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+
+// ---------- background ----------
+function drawBackground() {
+  const sky = ctx.createLinearGradient(0, 0, 0, GROUND);
+  sky.addColorStop(0, '#4a9fe0');
+  sky.addColorStop(1, '#bfe6ff');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, GROUND);
+
+  const sun = ctx.createRadialGradient(700, 60, 4, 700, 60, 46);
+  sun.addColorStop(0, '#fff7c2'); sun.addColorStop(1, 'rgba(255,230,120,0)');
+  ctx.fillStyle = sun; circ(700, 60, 46); ctx.fill();
+  ctx.fillStyle = '#fff3a0'; circ(700, 60, 22); ctx.fill();
+
+  for (const c of clouds) drawCloud(c.x, c.y, c.s);
+
+  // parallax hills
+  const off = (frame * speed * 0.15) % 400;
+  ctx.fillStyle = '#8fd0a8';
+  for (let x = -400 - off; x < W + 400; x += 400) {
+    ctx.beginPath(); ctx.moveTo(x, GROUND);
+    ctx.quadraticCurveTo(x + 120, GROUND - 90, x + 230, GROUND);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#6cbf8e';
+  const off2 = (frame * speed * 0.3) % 300;
+  for (let x = -300 - off2; x < W + 300; x += 300) {
+    ctx.beginPath(); ctx.moveTo(x + 40, GROUND);
+    ctx.quadraticCurveTo(x + 150, GROUND - 60, x + 260, GROUND);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // grass
+  const grass = ctx.createLinearGradient(0, GROUND, 0, GROUND + 26);
+  if (bonusFrames > 0) {
+    const hue = (frame * 5) % 360;
+    grass.addColorStop(0, `hsl(${hue},90%,62%)`);
+    grass.addColorStop(0.33, `hsl(${(hue + 90) % 360},90%,58%)`);
+    grass.addColorStop(0.66, `hsl(${(hue + 180) % 360},85%,55%)`);
+    grass.addColorStop(1, `hsl(${(hue + 270) % 360},85%,45%)`);
+  } else {
+    grass.addColorStop(0, '#6fd34a'); grass.addColorStop(1, '#3f9a2b');
+  }
+  ctx.fillStyle = grass; ctx.fillRect(0, GROUND, W, 26);
+  ctx.fillStyle = bonusFrames > 0 ? `hsl(${(frame * 5 + 45) % 360},90%,40%)` : '#58b53a';
+  const gOff = (frame * speed) % 14;
+  for (let x = -gOff; x < W; x += 14) {
+    ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x + 4, GROUND - 6); ctx.lineTo(x + 8, GROUND); ctx.fill();
+  }
+
+  // dirt with scrolling pebbles
+  const dirt = ctx.createLinearGradient(0, GROUND + 26, 0, H);
+  if (bonusFrames > 0) {
+    const hue = (frame * 5 + 120) % 360;
+    dirt.addColorStop(0, `hsl(${hue},80%,55%)`); dirt.addColorStop(1, `hsl(${(hue + 150) % 360},75%,35%)`);
+  } else {
+    dirt.addColorStop(0, '#b9825a'); dirt.addColorStop(1, '#7a4f2e');
+  }
+  ctx.fillStyle = dirt; ctx.fillRect(0, GROUND + 26, W, H - GROUND - 26);
+  ctx.fillStyle = 'rgba(60,30,10,0.35)';
+  const dOff = (frame * speed) % 60;
+  for (let x = -dOff; x < W; x += 60) {
+    ell(x + 20, GROUND + 52, 7, 2.5); ctx.fill();
+    ell(x + 44, GROUND + 70, 4, 2); ctx.fill();
+  }
+}
+
+function drawCloud(x, y, s) {
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(x, y, 18 * s, 0, Math.PI * 2);
+  ctx.arc(x + 22 * s, y - 8 * s, 22 * s, 0, Math.PI * 2);
+  ctx.arc(x + 46 * s, y, 18 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(180,215,240,0.6)';
+  ell(x + 22 * s, y + 6 * s, 30 * s, 6 * s); ctx.fill();
+}
+
+// ---------- crate sprite ----------
+function drawCrate(o) {
+  const x = o.x, y = o.y, w = o.w, h = o.h;
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(x + w / 2, GROUND + 2, w / 2, 4); ctx.fill();
+
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, '#d89a4e'); g.addColorStop(1, '#9a5f25');
+  ctx.fillStyle = g; rr(x, y, w, h, 3); ctx.fill();
+
+  ctx.strokeStyle = 'rgba(70,35,10,0.55)'; ctx.lineWidth = 2;
+  for (let i = 1; i < 3; i++) {
+    const py = y + (h * i) / 3;
+    ctx.beginPath(); ctx.moveTo(x + 2, py); ctx.lineTo(x + w - 2, py); ctx.stroke();
+  }
+  ctx.strokeStyle = '#6b3f17'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(x + 6, y + 6); ctx.lineTo(x + w - 6, y + h - 6);
+  ctx.moveTo(x + w - 6, y + 6); ctx.lineTo(x + 6, y + h - 6); ctx.stroke();
+
+  ctx.fillStyle = '#5a5f66';
+  for (const [cx, cy] of [[x + 3, y + 3], [x + w - 7, y + 3], [x + 3, y + h - 7], [x + w - 7, y + h - 7]]) {
+    ctx.fillRect(cx, cy, 4, 4);
+  }
+  ctx.fillStyle = '#d8d8d8';
+  for (const [cx, cy] of [[x + w / 2, y + 2], [x + w / 2, y + h - 3]]) { circ(cx, cy, 1.2); ctx.fill(); }
+
+  ctx.strokeStyle = '#4a2a0d'; ctx.lineWidth = 2; rr(x, y, w, h, 3); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x + 3, y + 2, w - 6, 2);
+}
+
+// ---------- turtle sprite ----------
+function drawTurtle(o) {
+  const bob = Math.sin(o.t * 0.3) * 1.2;
+  const x = o.x, y = o.y + bob, w = o.w;
+  const legPhase = Math.sin(o.t * 0.3) > 0 ? 2 : -2;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(x + w / 2, GROUND + 2, w / 2 - 2, 4); ctx.fill();
+
+  // legs
+  ctx.fillStyle = '#5cb83c'; ctx.strokeStyle = '#2f6b1e'; ctx.lineWidth = 1.5;
+  rr(x + 8, y + 18 + legPhase, 9, 9, 3); ctx.fill(); ctx.stroke();
+  rr(x + w - 17, y + 18 - legPhase, 9, 9, 3); ctx.fill(); ctx.stroke();
+
+  // tail
+  ctx.fillStyle = '#5cb83c';
+  ctx.beginPath(); ctx.moveTo(x + 4, y + 16); ctx.lineTo(x - 3, y + 14); ctx.lineTo(x + 6, y + 20); ctx.fill();
+
+  // shell
+  const sg = ctx.createRadialGradient(x + w * 0.4, y + 4, 4, x + w / 2, y + 16, w / 2);
+  sg.addColorStop(0, '#a6e07a'); sg.addColorStop(1, '#2d7a2a');
+  ctx.fillStyle = sg;
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + 18, w / 2, 14, 0, Math.PI, 0);
+  ctx.lineTo(x + w, y + 20); ctx.lineTo(x, y + 20); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#1d4d1a'; ctx.lineWidth = 2; ctx.stroke();
+
+  // scute pattern
+  ctx.fillStyle = 'rgba(200,255,160,0.55)';
+  const cells = [[x + w / 2, y + 8], [x + w / 2 - 12, y + 13], [x + w / 2 + 12, y + 13], [x + w / 2, y + 17]];
+  for (const [cx, cy] of cells) {
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (Math.PI / 3) * k;
+      const px = cx + Math.cos(a) * 4, py = cy + Math.sin(a) * 4;
+      k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+
+  // belly band
+  ctx.fillStyle = '#e8d88a';
+  ctx.fillRect(x + 4, y + 20, w - 8, 4);
+
+  // head + eye
+  const hx = x + w + 2, hy = y + 10 + bob * 0.5;
+  ctx.fillStyle = '#6fd04a'; ctx.strokeStyle = '#2f6b1e'; ctx.lineWidth = 1.5;
+  ell(hx, hy, 9, 7.5); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; circ(hx + 3, hy - 2, 3); ctx.fill();
+  ctx.fillStyle = '#111'; circ(hx + 4, hy - 2, 1.6); ctx.fill();
+  ctx.strokeStyle = '#1d4d1a'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(hx + 2, hy + 3, 2.5, 0.2, Math.PI - 0.6); ctx.stroke();
+}
+
+// ---------- blue monkey sprite ----------
+function drawMonkey(m) {
+  const x = m.x, y = m.y;
+  const swing = m.onGround ? Math.sin(m.runT) * 5 : -4;
+  const BLUE = '#3f86e0', BLUE_D = '#245aa6', BLUE_L = '#7fb5f5', FACE = '#cfe6ff', OUT = '#173d75';
+
+  if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(x + 20, GROUND + 2, 14, 4); ctx.fill(); }
+
+  // curly tail
+  ctx.strokeStyle = BLUE_D; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x + 8, y + 38);
+  ctx.bezierCurveTo(x - 12, y + 40, x - 14, y + 22, x - 4, y + 18);
+  ctx.bezierCurveTo(x + 2, y + 16, x + 4, y + 22, x - 1, y + 22);
+  ctx.stroke(); ctx.lineCap = 'butt';
+
+  // back leg
+  ctx.fillStyle = BLUE_D;
+  rr(x + 24, y + 38 - swing * 0.6, 9, 13 + swing * 0.4, 4); ctx.fill();
+  // front leg
+  ctx.fillStyle = BLUE;
+  rr(x + 9, y + 38 + swing * 0.6, 9, 13 - swing * 0.4, 4); ctx.fill();
+  // feet
+  ctx.fillStyle = FACE;
+  ell(x + 13, y + 50 + swing * 0.3, 5, 2.5); ctx.fill();
+  ell(x + 28, y + 50 - swing * 0.3, 5, 2.5); ctx.fill();
+
+  // body
+  const bg = ctx.createLinearGradient(x, y + 14, x + 40, y + 42);
+  bg.addColorStop(0, BLUE_L); bg.addColorStop(1, BLUE_D);
+  ctx.fillStyle = bg; ell(x + 20, y + 28, 14, 15); ctx.fill();
+  ctx.strokeStyle = OUT; ctx.lineWidth = 1.5; ell(x + 20, y + 28, 14, 15); ctx.stroke();
+  ctx.fillStyle = FACE; ell(x + 20, y + 31, 7.5, 9); ctx.fill();
+
+  // arms (swing opposite the legs)
+  ctx.fillStyle = BLUE; ctx.strokeStyle = OUT; ctx.lineWidth = 1.2;
+  ctx.save(); ctx.translate(x + 6, y + 22); ctx.rotate(-0.25 + swing * 0.04);
+  rr(-3, 0, 7, 16, 3.5); ctx.fill(); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.translate(x + 34, y + 22); ctx.rotate(0.25 - swing * 0.04);
+  rr(-4, 0, 7, 16, 3.5); ctx.fill(); ctx.stroke(); ctx.restore();
+
+  // ears
+  ctx.fillStyle = BLUE; circ(x + 6, y + 11, 5.5); ctx.fill(); circ(x + 34, y + 11, 5.5); ctx.fill();
+  ctx.fillStyle = FACE; circ(x + 6, y + 11, 3); ctx.fill(); circ(x + 34, y + 11, 3); ctx.fill();
+
+  // head
+  const hg = ctx.createRadialGradient(x + 16, y + 4, 2, x + 20, y + 12, 13);
+  hg.addColorStop(0, BLUE_L); hg.addColorStop(1, BLUE);
+  ctx.fillStyle = hg; circ(x + 20, y + 12, 13); ctx.fill();
+  ctx.strokeStyle = OUT; ctx.lineWidth = 1.5; circ(x + 20, y + 12, 13); ctx.stroke();
+
+  // face mask
+  ctx.fillStyle = FACE; ell(x + 20, y + 16, 8, 6.5); ctx.fill();
+
+  // eyes with shine
+  ctx.fillStyle = '#fff'; ell(x + 15, y + 11, 3.2, 3.6); ctx.fill(); ell(x + 25, y + 11, 3.2, 3.6); ctx.fill();
+  ctx.fillStyle = '#111'; circ(x + 15.5, y + 11.5, 1.8); ctx.fill(); circ(x + 25.5, y + 11.5, 1.8); ctx.fill();
+  ctx.fillStyle = '#fff'; circ(x + 16.2, y + 10.6, 0.7); ctx.fill(); circ(x + 26.2, y + 10.6, 0.7); ctx.fill();
+
+  // nose and smile
+  ctx.fillStyle = BLUE_D; ell(x + 20, y + 15.5, 2, 1.4); ctx.fill();
+  ctx.strokeStyle = BLUE_D; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(x + 20, y + 16.5, 3, 0.15, Math.PI - 0.15); ctx.stroke();
+}
+
+// ---------- image-based hero rendering ----------
+// (x, y, w, h) of the hitbox; sprite is centered on the hitbox and its feet sit on the hitbox bottom
+function drawSprite(img, cx, bottomY, drawH) {
+  if (!img.complete || !img.naturalWidth) return;
+  const dw = drawH * img.naturalWidth / img.naturalHeight;
+  ctx.drawImage(img, cx - dw / 2, bottomY - drawH, dw, drawH);
+}
+function drawHero(m) {
+  const img = SPRITES[character];
+  const cfg = HERO[character];
+  const bob = m.onGround ? Math.abs(Math.sin(m.runT)) * 3 : 0;
+  if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(m.x + m.w / 2, GROUND + 2, m.w * 0.5, 4); ctx.fill(); }
+  drawSprite(img, m.x + m.w / 2, m.y + m.h - bob, cfg.drawH);
+}
+
+// ---------- capybara sprite (legacy vector version, unused) ----------
+function drawCapybara(m) {
+  const x = m.x, y = m.y;                    // hitbox: x..x+40, y..y+50 (feet at y+50)
+  const step = m.onGround ? Math.sin(m.runT) : 0;
+  const FUR = '#a9753f', FUR_D = '#6e4a25', FUR_L = '#c9955a', BELLY = '#d9b07a', OUT = '#3d2612';
+
+  // ground shadow
+  if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(x + 21, GROUND + 2, 19, 4); ctx.fill(); }
+
+  // stubby legs (two pairs, alternating)
+  ctx.strokeStyle = OUT; ctx.lineWidth = 1.2;
+  const legs = [[9, step], [16, -step], [26, -step], [33, step]];
+  for (const [lx, s] of legs) {
+    ctx.fillStyle = FUR_D;
+    rr(x + lx, y + 38 + s * 1.5, 6, 12 - s * 1.5, 2.5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2b1a0c';                // dark hoof
+    rr(x + lx - 0.5, y + 47 + s * 1.5, 7, 3, 1.5); ctx.fill();
+  }
+
+  // barrel body: big rounded ellipse with lighter back and pale belly
+  const bg = ctx.createLinearGradient(0, y + 14, 0, y + 42);
+  bg.addColorStop(0, FUR_L); bg.addColorStop(0.7, FUR); bg.addColorStop(1, FUR_D);
+  ctx.fillStyle = bg; ctx.strokeStyle = OUT; ctx.lineWidth = 1.6;
+  ell(x + 21, y + 29, 19, 13); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = BELLY; ell(x + 22, y + 36, 13, 4.5); ctx.fill();
+
+  // head: broad, low, blunt snout at the front (right)
+  ctx.fillStyle = FUR; ctx.strokeStyle = OUT; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(x + 27, y + 18);
+  ctx.quadraticCurveTo(x + 30, y + 10, x + 36, y + 12);   // forehead
+  ctx.quadraticCurveTo(x + 42, y + 14, x + 42, y + 22);   // snout front
+  ctx.quadraticCurveTo(x + 41, y + 29, x + 34, y + 28);   // chin
+  ctx.quadraticCurveTo(x + 27, y + 28, x + 27, y + 18);   // jaw back to neck
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // small round ear on top of the head
+  ctx.fillStyle = FUR_D; circ(x + 31, y + 12, 3.2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e8b4a0'; circ(x + 31, y + 12, 1.5); ctx.fill();
+
+  // small dark eye with shine
+  ctx.fillStyle = '#111'; ell(x + 34, y + 18, 1.9, 2.3); ctx.fill();
+  ctx.fillStyle = '#fff'; circ(x + 34.6, y + 17.2, 0.7); ctx.fill();
+
+  // nostrils
+  ctx.fillStyle = '#3b2412';
+  circ(x + 40.3, y + 20, 1.1); ctx.fill();
+  circ(x + 40.3, y + 23, 1.1); ctx.fill();
+
+  // fur texture
+  ctx.fillStyle = FUR_D;
+  for (const [dx, dy] of [[12, 22], [18, 28], [24, 24], [9, 30], [20, 34]]) { circ(x + dx, y + dy, 0.9); ctx.fill(); }
+}
+
+// ---------- character select screen ----------
+function drawSelect() {
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 36px sans-serif';
+  ctx.fillText('Choose your runner', W / 2, 74);
+
+  const names = ['Monkey', 'Capybara'];
+  for (let i = 0; i < 2; i++) {
+    const cx = W / 4 + i * W / 2, cy = 110, cw = 240, ch = 220;
+    ctx.fillStyle = selected === i ? '#ffe680' : 'rgba(255,255,255,0.92)';
+    rr(cx - cw / 2, cy, cw, ch, 14); ctx.fill();
+    if (selected === i) { ctx.strokeStyle = '#e0a800'; ctx.lineWidth = 4; rr(cx - cw / 2, cy, cw, ch, 14); ctx.stroke(); }
+
+    // preview sprite
+    const names2 = ['monkey', 'capybara'];
+    const pv = names2[i];
+    drawSprite(SPRITES[pv], cx, cy + 170, HERO[pv].drawH * 1.6);
+
+    ctx.fillStyle = '#222'; ctx.font = 'bold 22px sans-serif';
+    ctx.fillText((i + 1) + '. ' + names[i], cx, cy + ch - 16);
+  }
+
+  ctx.fillStyle = '#fff'; ctx.font = '16px sans-serif';
+  ctx.fillText('Click a card or press 1 / 2 · arrows to pick · SPACE to start', W / 2, H - 24);
+  ctx.textAlign = 'left';
+}
+
+// ---------- mole (bonus-round hazard) ----------
+// 0 = fully underground, 1 = fully popped out. Only dangerous when mostly up.
+function moleRise(o) { return (Math.sin(o.t * 0.05) + 1) / 2; }
+
+function drawMole(o) {
+  const rise = moleRise(o);
+  const cx = o.x + o.w / 2;
+  if (rise > 0.05) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, GROUND); ctx.clip();   // hide the part below ground
+    const cy = GROUND - 2 + (1 - rise) * 22;
+    ctx.fillStyle = '#6b4a33'; ctx.strokeStyle = '#2e1d12'; ctx.lineWidth = 1.5;
+    ell(cx, cy, 15, 11); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8a6446'; ell(cx - 3, cy - 4, 7, 4); ctx.fill();
+    ctx.fillStyle = '#111'; circ(cx - 5, cy - 3, 1.7); ctx.fill(); circ(cx + 2, cy - 3, 1.7); ctx.fill();
+    ctx.fillStyle = '#ff9ab0'; ell(cx + 10, cy + 1, 3.5, 2.8); ctx.fill();
+    ctx.fillStyle = '#2e1d12';
+    circ(cx + 13, cy - 3, 0.9); ctx.fill();
+    ctx.restore();
+  }
+  // dirt mound at the surface
+  ctx.fillStyle = '#5a3a22'; ell(cx, GROUND + 1, 20, 5); ctx.fill();
+  ctx.fillStyle = '#7a5235';
+  for (const dx of [-12, -4, 6, 13]) { circ(cx + dx, GROUND - 1, 1.6); ctx.fill(); }
+}
+
+function drawOverlay(title, sub) {
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+  ctx.font = 'bold 40px sans-serif'; ctx.fillText(title, W / 2, H / 2 - 10);
+  ctx.font = '18px sans-serif'; ctx.fillText(sub, W / 2, H / 2 + 26);
+  ctx.textAlign = 'left';
+}
+
+function update() {
+  frame++;
+  if (state !== 'running') return;
+
+  monkey.runT += 0.35;
+  monkey.vy += GRAVITY;
+  monkey.y += monkey.vy;
+  if (monkey.y >= GROUND - monkey.h) {
+    monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true;
+  }
+
+  for (const c of clouds) { c.x -= 0.5; if (c.x < -90) c.x = W + 60; }
+
+  spawnTimer--;
+  if (spawnTimer <= 0) {
+    spawn();
+    spawnTimer = 60 + Math.random() * 70 - Math.min(score, 40);
+    if (spawnTimer < 45) spawnTimer = 45;
+  }
+
+  if (bonusFrames > 0 && Math.random() < 0.015 && obstacles.every(o => o.x < W - 160)) {
+    obstacles.push({ type: 'mole', x: W + 10, y: GROUND - 30, w: 34, h: 30, passed: false, t: Math.random() * 100 });
+  }
+  if (bonusFrames > 0) bonusFrames--;
+
+  for (const o of obstacles) {
+    o.x -= speed;
+    if (o.type === 'turtle' || o.type === 'mole') o.t++;
+    if (!o.passed && o.x + o.w < monkey.x) { o.passed = true; score++; }
+    if (rect(monkey, o) && (o.type !== 'mole' || moleRise(o) > 0.5)) { state = 'over'; best = Math.max(best, score); }
+  }
+  obstacles = obstacles.filter(o => o.x + o.w > -20);
+  if (frame % 600 === 0) speed = Math.min(speed + 0.5, 12);
+}
+
+function draw() {
+  drawBackground();
+  if (state === 'select') { drawSelect(); return; }
+  for (const o of obstacles) o.type === 'crate' ? drawCrate(o) : o.type === 'mole' ? drawMole(o) : drawTurtle(o);
+  drawHero(monkey);
+
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; rr(10, 10, 170, 92, 8); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText('Score: ' + score, 22, 36);
+  ctx.fillText('Best: ' + best, 22, 62);
+  ctx.font = '16px sans-serif';
+  ctx.fillText('Jumps: ' + (jumpCount % 10) + '/10', 22, 90);
+
+  if (bonusFrames > 0) {
+    ctx.textAlign = 'center'; ctx.font = 'bold 30px sans-serif';
+    ctx.fillStyle = `hsl(${(frame * 8) % 360},100%,60%)`;
+    ctx.fillText('BONUS ROUND!', W / 2, 60);
+    ctx.textAlign = 'left';
+  }
+
+  if (state === 'ready') drawOverlay('MONKEY JUMP', 'Press SPACE to start');
+  if (state === 'over') drawOverlay('GAME OVER', 'Score ' + score + ' — press SPACE to retry');
+  if (paused) drawOverlay('PAUSED', 'Press P to resume');
+}
+
+function loop() {
+  if (!paused) update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
