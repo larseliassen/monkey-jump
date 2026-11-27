@@ -11,7 +11,7 @@
 </head>
 <body>
 <canvas id="c" width="800" height="400"></canvas>
-<div id="hint">SPACE / UP / click to jump &middot; jump over crates, turtles and moles &middot; P to pause &middot; every 10 jumps = BONUS ROUND</div>
+<div id="hint">SPACE / UP / click to jump &middot; jump over crates and moles, land on turtles to squash them &middot; P to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -19,7 +19,7 @@ const W = canvas.width, H = canvas.height;
 const GROUND = 330;
 const GRAVITY = 0.7, JUMP_V = -13;
 
-const monkey = { x: 120, y: GROUND, w: 40, h: 50, vy: 0, onGround: true, runT: 0 };
+const monkey = { x: 120, y: GROUND, w: 40, h: 50, vy: 0, onGround: true, runT: 0, salto: 0 };
 let obstacles = [];
 let speed, score, best = 0, state, spawnTimer, frame, clouds, paused = false;
 let character = 'monkey', selected = 0;
@@ -37,6 +37,7 @@ for (const k of Object.keys(FRAME_FILES)) {
   SPRITES[k] = FRAME_FILES[k].map(src => { const i = new Image(); i.src = src; return i; });
 }
 const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
+const SALTO_FRAMES = 24;          // length of the salto after stomping a turtle
 const HERO = {
   monkey:   { w: 36, h: 58, drawH: 74 },
   capybara: { w: 74, h: 46, drawH: 58 },
@@ -48,8 +49,7 @@ function applyHero(name) {
 }
 
 function reset() {
-  monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true;
-  obstacles = []; speed = 5; score = 0; spawnTimer = 80; frame = 0;
+  monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true; monkey.salto = 0; speed = 5; score = 0; spawnTimer = 80; frame = 0;
   jumpCount = 0; bonusFrames = 0;
   clouds = [{x:200,y:60,s:1},{x:500,y:40,s:1.2},{x:700,y:95,s:0.8}];
   state = 'running';
@@ -353,10 +353,21 @@ function drawSprite(img, cx, bottomY, drawH) {
 function drawHero(m) {
   const frames = SPRITES[character];
   const cfg = HERO[character];
+  const cx = m.x + m.w / 2;
+  if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(cx, GROUND + 2, m.w * 0.5, 4); ctx.fill(); }
+  if (m.salto > 0) {
+    // full backflip-style salto around the hitbox center
+    const angle = (1 - m.salto / SALTO_FRAMES) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(cx, m.y + m.h / 2);
+    ctx.rotate(angle);
+    drawSprite(frames[0], 0, m.h / 2, cfg.drawH);
+    ctx.restore();
+    return;
+  }
   let idx = 0;
   if (m.onGround) idx = RUN_CYCLE[Math.floor(m.runT * 0.6) % RUN_CYCLE.length];
-  if (m.onGround) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ell(m.x + m.w / 2, GROUND + 2, m.w * 0.5, 4); ctx.fill(); }
-  drawSprite(frames[idx], m.x + m.w / 2, m.y + m.h, cfg.drawH);
+  drawSprite(frames[idx], cx, m.y + m.h, cfg.drawH);
 }
 
 // ---------- capybara sprite (legacy vector version, unused) ----------
@@ -479,6 +490,8 @@ function update() {
   frame++;
   if (state !== 'running') return;
 
+  const prevBottom = monkey.y + monkey.h;
+  if (monkey.salto > 0) monkey.salto--;
   monkey.runT += 0.35;
   monkey.vy += GRAVITY;
   monkey.y += monkey.vy;
@@ -504,9 +517,16 @@ function update() {
     o.x -= speed;
     if (o.type === 'turtle' || o.type === 'mole') o.t++;
     if (!o.passed && o.x + o.w < monkey.x) { o.passed = true; score++; }
+    if (o.type === 'turtle' && !o.dead && rect(monkey, o) && monkey.vy > 0 && prevBottom <= o.y + 4) {
+      // stomp: land on the turtle, bounce, do a salto, squash it
+      o.dead = true; o.passed = true; score += 2;
+      monkey.vy = JUMP_V * 0.65; monkey.onGround = false; monkey.salto = SALTO_FRAMES;
+      continue;
+    }
+    if (o.dead) continue;
     if (rect(monkey, o) && (o.type !== 'mole' || moleRise(o) > 0.5)) { state = 'over'; best = Math.max(best, score); }
   }
-  obstacles = obstacles.filter(o => o.x + o.w > -20);
+  obstacles = obstacles.filter(o => o.x + o.w > -20 && !o.dead);
   if (frame % 600 === 0) speed = Math.min(speed + 0.5, 12);
 }
 
