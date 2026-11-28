@@ -9,12 +9,14 @@
   html, body { margin: 0; height: 100%; background: #1d2b3a; font-family: sans-serif; color: #fff; overflow: hidden; }
   body { display: block; }
   canvas { background: #87ceeb; border: 0; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
-  #hint { position: fixed; left: 0; right: 0; bottom: 4px; text-align: center; opacity: .6; font-size: 12px; pointer-events: none; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 22px; text-align: center; opacity: .6; font-size: 12px; pointer-events: none; }
+  #credit { position: fixed; left: 0; right: 0; bottom: 4px; text-align: center; opacity: .85; font-size: 12px; pointer-events: none; text-shadow: 0 0 3px #000; }
   @media (pointer: coarse) { #hint { display: none; } }
 </style>
 </head>
 <body>
 <canvas id="c" width="800" height="400"></canvas>
+<div id="credit">designed by Ferdinand, Wilhelmine, Ingeborg</div>
 <div id="hint">Tap or SPACE to jump &middot; jump crates, moles and lava, squash turtles, touch the rainbow tub for coins, flush the toilet to reach the underworld &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
