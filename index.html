@@ -95,9 +95,9 @@ const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
 const SALTO_FRAMES = 54;          // length of the salto after stomping a turtle (full flip during the flight)
 const STRATO_V = -19;             // stomp launch speed: high enough to reach the stratosphere
 const HERO = {
-  monkey:   { w: 36, h: 58, drawH: 74 },
-  capybara: { w: 74, h: 46, drawH: 58 },
-  giraffe:  { w: 52, h: 100, drawH: 118 },
+  monkey:   { w: 30, h: 52, drawH: 74 },
+  capybara: { w: 64, h: 40, drawH: 58 },
+  giraffe:  { w: 44, h: 92, drawH: 118 },
 };
 function applyHero(name) {
   const cfg = HERO[name];
@@ -195,7 +195,7 @@ function spawnCoinGroup() {
   }
 }
 
-function rect(a, b, pad = 6) {
+function rect(a, b, pad = 10) {
   return a.x + pad < b.x + b.w - pad && a.x + a.w - pad > b.x + pad &&
          a.y + pad < b.y + b.h - pad && a.y + a.h - pad > b.y + pad;
 }
