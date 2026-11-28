@@ -173,7 +173,7 @@ function spawn() {
   } else if (r < 0.7) {
     obstacles.push({ type: 'turtle', x: W + 10, y: GROUND - 28, w: 56, h: 28, passed: false, t: 0 });
   } else if (r < 0.85) {
-    obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 22, w: 90, h: 22, passed: false });
+    obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 30, w: 80, h: 60, passed: false });
   } else if (r < 0.92) {
     // friendly snowman: no collision, says hello as you pass
     obstacles.push({ type: 'snowman', x: W + 10, y: GROUND - 110, w: 76, h: 110, passed: true });
@@ -184,7 +184,7 @@ function spawn() {
 
 // Underworld hazards: mostly lava, some crates
 function spawnUnder() {
-  if (Math.random() < 0.6) obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 22, w: 90, h: 22, passed: false });
+  if (Math.random() < 0.6) obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 30, w: 80, h: 60, passed: false });
   else obstacles.push({ type: 'crate', x: W + 10, y: GROUND - 40, w: 40, h: 40, passed: false });
 }
 
@@ -639,9 +639,24 @@ function drawUnderworld() {
 }
 
 // ---------- lava and snowman ----------
+// Lava pit: a gap in the ground filled with lava. Falling in (standing where the pit is) ends the game.
 function drawLava(o) {
-  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(o.x + o.w / 2, GROUND + 2, o.w / 2, 3); ctx.fill();
-  if (OBJ.lava.complete) ctx.drawImage(OBJ.lava, o.x - 20, GROUND - 34, o.w + 40, 34);
+  const top = GROUND, bottom = H;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(o.x, top, o.w, bottom - top); ctx.clip();
+  ctx.fillStyle = '#3a2418'; ctx.fillRect(o.x, top, o.w, bottom - top);          // dark rock walls
+  const g = ctx.createLinearGradient(0, top + 8, 0, bottom);
+  g.addColorStop(0, '#ffb020'); g.addColorStop(0.4, '#ff5a1f'); g.addColorStop(1, '#b3200c');
+  ctx.fillStyle = g; ctx.fillRect(o.x + 4, top + 8, o.w - 8, bottom - top);      // lava surface
+  ctx.fillStyle = 'rgba(255,230,140,0.85)';                                       // bubbles
+  for (let i = 0; i < 3; i++) {
+    const bx = o.x + 16 + i * 24 + Math.sin((frame + i * 20) * 0.1) * 3;
+    const by = top + 14 + ((frame * 0.5 + i * 17) % 28);
+    circ(bx, by, 3); ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#5a3a24';                                                      // rock lip on both sides
+  ctx.fillRect(o.x - 4, top, 4, 14); ctx.fillRect(o.x + o.w, top, 4, 14);
 }
 
 function drawSnowman(o) {
