@@ -15,7 +15,7 @@
 </head>
 <body>
 <canvas id="c" width="800" height="400"></canvas>
-<div id="hint">Tap or SPACE to jump &middot; jump crates, moles and lava, squash turtles, touch the rainbow tub for coins &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
+<div id="hint">Tap or SPACE to jump &middot; jump crates, moles and lava, squash turtles, touch the rainbow tub for coins, flush the toilet to reach the underworld &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -70,6 +70,8 @@ let jumpCount = 0, bonusFrames = 0;   // bonus starts every 10 jumps and lasts B
 const BONUS_LEN = 480;                // ~8 seconds at 60 fps
 let giraffeLeft = 0, coinsGot = 0;    // giraffe phase after touching the rainbow bathtub
 const GIRAFFE_LEN = 600;              // ~10 seconds
+let underworldLeft = 0;               // underworld phase after flushing the toilet
+const UNDER_LEN = 1200;               // ~20 seconds
 
 // PNG sprites (background removed) and per-character size: drawH = on-screen height, w/h = collision box
 // Frames per character: [stand, stride A, stride B] (background removed, shared baseline)
@@ -88,6 +90,7 @@ OBJ.coin.src = 'sprites/coin.png';
 OBJ.chute = new Image(); OBJ.chute.src = 'sprites/parachute.png';
 OBJ.lava = new Image(); OBJ.lava.src = 'sprites/lava.png';
 OBJ.snowman = new Image(); OBJ.snowman.src = 'sprites/snowman.png';
+OBJ.toilet = new Image(); OBJ.toilet.src = 'sprites/toilet.png';
 const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
 const SALTO_FRAMES = 54;          // length of the salto after stomping a turtle (full flip during the flight)
 const STRATO_V = -19;             // stomp launch speed: high enough to reach the stratosphere
@@ -110,7 +113,7 @@ function setForm(name) {
 }
 
 function reset() {
-  giraffeLeft = 0; coinsGot = 0; applyHero(character); monkey.chute = false;
+  giraffeLeft = 0; coinsGot = 0; underworldLeft = 0; applyHero(character); monkey.chute = false;
   monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true; monkey.salto = 0; obstacles = []; speed = 5; score = 0; spawnTimer = 80; frame = 0;
   jumpCount = 0; bonusFrames = 0;
   clouds = [{x:200,y:60,s:1},{x:500,y:40,s:1.2},{x:700,y:95,s:0.8}];
@@ -171,10 +174,18 @@ function spawn() {
     obstacles.push({ type: 'turtle', x: W + 10, y: GROUND - 28, w: 56, h: 28, passed: false, t: 0 });
   } else if (r < 0.85) {
     obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 22, w: 90, h: 22, passed: false });
-  } else {
+  } else if (r < 0.92) {
     // friendly snowman: no collision, says hello as you pass
     obstacles.push({ type: 'snowman', x: W + 10, y: GROUND - 110, w: 76, h: 110, passed: true });
+  } else {
+    obstacles.push({ type: 'toilet', x: W + 10, y: GROUND - 64, w: 60, h: 64, passed: false });
   }
+}
+
+// Underworld hazards: mostly lava, some crates
+function spawnUnder() {
+  if (Math.random() < 0.6) obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 22, w: 90, h: 22, passed: false });
+  else obstacles.push({ type: 'crate', x: W + 10, y: GROUND - 40, w: 40, h: 40, passed: false });
 }
 
 function spawnCoinGroup() {
@@ -608,6 +619,25 @@ function drawCoin(o) {
   if (OBJ.coin.complete) ctx.drawImage(OBJ.coin, o.x, by, o.w, o.h);
 }
 
+// ---------- toilet and underworld ----------
+function drawToilet(o) {
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(o.x + o.w / 2, GROUND + 2, o.w / 2, 3); ctx.fill();
+  if (OBJ.toilet.complete) ctx.drawImage(OBJ.toilet, o.x, o.y, o.w, o.h);
+}
+
+// dark red cave over the whole screen, glowing lava below the ground line, hanging stalactites
+function drawUnderworld() {
+  ctx.fillStyle = 'rgba(20,4,8,0.85)'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createLinearGradient(0, GROUND, 0, H);
+  g.addColorStop(0, 'rgba(255,90,20,0.1)'); g.addColorStop(1, 'rgba(255,60,0,0.7)');
+  ctx.fillStyle = g; ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.fillStyle = '#2a0d10';
+  for (let i = 0; i < 18; i++) {
+    const x = ((i * 97 + frame * 0.3) % (W + 60)) - 30, len = 30 + (i % 3) * 18;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 22, 0); ctx.lineTo(x + 11, len); ctx.closePath(); ctx.fill();
+  }
+}
+
 // ---------- lava and snowman ----------
 function drawLava(o) {
   ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(o.x + o.w / 2, GROUND + 2, o.w / 2, 3); ctx.fill();
@@ -657,6 +687,10 @@ function update() {
     if (frame % 45 === 0) spawnCoinGroup();
     giraffeLeft--;
     if (giraffeLeft === 0) setForm(character);
+  } else if (underworldLeft > 0) {
+    underworldLeft--;
+    spawnTimer--;
+    if (spawnTimer <= 0) { spawnUnder(); spawnTimer = 45 + Math.random() * 40; }
   } else {
     spawnTimer--;
     if (spawnTimer <= 0) {
@@ -666,7 +700,7 @@ function update() {
     }
   }
 
-  if (giraffeLeft === 0 && bonusFrames > 0 && Math.random() < 0.015 && obstacles.every(o => o.x < W - 160)) {
+  if (giraffeLeft === 0 && underworldLeft === 0 && bonusFrames > 0 && Math.random() < 0.015 && obstacles.every(o => o.x < W - 160)) {
     obstacles.push({ type: 'mole', x: W + 10, y: GROUND - 30, w: 34, h: 30, passed: false, t: Math.random() * 100 });
   }
   if (bonusFrames > 0) bonusFrames--;
@@ -675,6 +709,16 @@ function update() {
     o.x -= speed;
     if (o.type === 'turtle' || o.type === 'mole') o.t++;
     if (!o.passed && o.x + o.w < monkey.x) { o.passed = true; score++; }
+    if (o.type === 'toilet') {
+      if (!o.dead && rect(monkey, o)) {
+        // flush: spin down the drain into the underworld
+        o.dead = true;
+        for (const h of obstacles) if (h.type !== 'coin' && h.type !== 'snowman') h.dead = true;
+        underworldLeft = UNDER_LEN;
+        monkey.salto = SALTO_FRAMES; monkey.vy = -10; monkey.onGround = false; monkey.chute = false;
+      }
+      continue;
+    }
     if (o.type === 'snowman') continue;   // friendly, never hurts
     if (o.type === 'coin') {
       if (!o.dead && rect(monkey, o)) { o.dead = true; coinsGot++; score++; }
@@ -707,6 +751,7 @@ function draw() {
   drawBackground();
   if (state === 'select') { drawSelect(); return; }
   drawStratosphere();
+  if (underworldLeft > 0) drawUnderworld();
   for (const o of obstacles) {
     if (o.type === 'crate') drawCrate(o);
     else if (o.type === 'mole') drawMole(o);
@@ -714,6 +759,7 @@ function draw() {
     else if (o.type === 'coin') drawCoin(o);
     else if (o.type === 'lava') drawLava(o);
     else if (o.type === 'snowman') drawSnowman(o);
+    else if (o.type === 'toilet') drawToilet(o);
     else drawTurtle(o);
   }
   drawHero(monkey);
@@ -743,6 +789,11 @@ function draw() {
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; rr(W - 70, 10, 60, 40, 8); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(paused ? '▶' : 'II', W - 40, 36);
+    ctx.textAlign = 'left';
+  }
+  if (underworldLeft > 0) {
+    ctx.textAlign = 'center'; ctx.font = 'bold 24px sans-serif'; ctx.fillStyle = '#ff6a3d';
+    ctx.fillText('UNDERWORLD  ' + Math.ceil(underworldLeft / 60) + 's', W / 2, 140);
     ctx.textAlign = 'left';
   }
   if (state === 'ready') drawOverlay('MONKEY JUMP', 'Press SPACE or tap to start');
