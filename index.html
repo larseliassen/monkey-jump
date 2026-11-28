@@ -17,7 +17,7 @@
 <body>
 <canvas id="c" width="800" height="400"></canvas>
 <div id="credit">designed by Ferdinand, Wilhelmine, Ingeborg</div>
-<div id="hint">Tap or SPACE to jump &middot; jump crates, moles and lava, squash turtles, touch the rainbow tub for coins, flush the toilet to reach the underworld &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
+<div id="hint">Tap or SPACE to jump &middot; jump crates, moles and lava, squash turtles, touch the rainbow tub to become a flying giraffe and collect coins, flush the toilet to reach the underworld &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -80,7 +80,7 @@ const UNDER_LEN = 1200;               // ~20 seconds
 const FRAME_FILES = {
   monkey:   ['sprites/monkey_stand.png', 'sprites/monkey_a.png', 'sprites/monkey_b.png'],
   capybara: ['sprites/capybara_stand.png', 'sprites/capybara_a.png', 'sprites/capybara_b.png'],
-  giraffe:  ['sprites/giraffe_stand.png', 'sprites/giraffe_a.png', 'sprites/giraffe_b.png'],
+  giraffe:  ['sprites/giraffe_pilot_stand.png', 'sprites/giraffe_pilot_a.png', 'sprites/giraffe_pilot_b.png'],
 };
 const SPRITES = {};
 for (const k of Object.keys(FRAME_FILES)) {
@@ -94,6 +94,7 @@ OBJ.lava = new Image(); OBJ.lava.src = 'sprites/lava.png';
 OBJ.snowman = new Image(); OBJ.snowman.src = 'sprites/snowman.png';
 OBJ.toilet = new Image(); OBJ.toilet.src = 'sprites/toilet.png';
 const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
+const FLAP_CYCLE = [1, 0, 2, 0];  // wings up, mid, wings down, mid while flying as a giraffe
 const SALTO_FRAMES = 54;          // length of the salto after stomping a turtle (full flip during the flight)
 const STRATO_V = -19;             // stomp launch speed: high enough to reach the stratosphere
 const HERO = {
@@ -127,6 +128,11 @@ state = 'select';
 function jump() {
   if (state === 'ready') { state = 'running'; }
   if (state === 'over') { reset(); return; }
+  if (giraffeLeft > 0 && state === 'running') {
+    // flying giraffe: every tap is a flap, no jump counting
+    monkey.vy = -7.5; monkey.onGround = false;
+    return;
+  }
   if (monkey.onGround && state === 'running') {
     monkey.vy = giraffeLeft > 0 ? JUMP_V * 1.25 : JUMP_V; monkey.onGround = false;
     jumpCount++;
@@ -478,7 +484,8 @@ function drawHero(m) {
     return;
   }
   let idx = 0;
-  if (m.onGround) idx = RUN_CYCLE[Math.floor(m.runT * 0.6) % RUN_CYCLE.length];
+  if (m.onGround) idx = form === 'giraffe' ? 0 : RUN_CYCLE[Math.floor(m.runT * 0.6) % RUN_CYCLE.length];
+  else if (form === 'giraffe') idx = FLAP_CYCLE[Math.floor(frame / 5) % FLAP_CYCLE.length];
   drawSprite(frames[idx], cx, m.y + m.h, cfg.drawH);
   if (m.chute && !m.onGround && m.salto === 0 && OBJ.chute.complete) {
     // parachute: canopy above the head, strings to the shoulders
@@ -691,13 +698,14 @@ function update() {
   const prevBottom = monkey.y + monkey.h;
   if (monkey.salto > 0) monkey.salto--;
   monkey.runT += 0.35;
-  monkey.vy += GRAVITY;
+  monkey.vy += giraffeLeft > 0 ? GRAVITY * 0.4 : GRAVITY;   // giraffe floats on its wings
   if (monkey.chute && monkey.vy > 2.2) monkey.vy = 2.2;   // parachute: slow, steady descent
   monkey.y += monkey.vy;
   if (monkey.y >= GROUND - monkey.h) {
     monkey.y = GROUND - monkey.h; monkey.vy = 0; monkey.onGround = true; monkey.chute = false;
   }
 
+  if (monkey.y < 20) { monkey.y = 20; if (monkey.vy < 0) monkey.vy = 0; }   // ceiling
   for (const c of clouds) { c.x -= 0.5; if (c.x < -90) c.x = W + 60; }
 
   if (giraffeLeft > 0) {
