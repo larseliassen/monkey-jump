@@ -15,7 +15,7 @@
 </head>
 <body>
 <canvas id="c" width="800" height="400"></canvas>
-<div id="hint">Tap or SPACE to jump &middot; jump crates and moles, squash turtles, touch the rainbow tub for coins &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
+<div id="hint">Tap or SPACE to jump &middot; jump crates, moles and lava, squash turtles, touch the rainbow tub for coins &middot; tap the top-right button to pause &middot; every 10 jumps = BONUS ROUND</div>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -86,6 +86,8 @@ const OBJ = { tub: new Image(), coin: new Image() };
 OBJ.tub.src = 'sprites/tub.png';
 OBJ.coin.src = 'sprites/coin.png';
 OBJ.chute = new Image(); OBJ.chute.src = 'sprites/parachute.png';
+OBJ.lava = new Image(); OBJ.lava.src = 'sprites/lava.png';
+OBJ.snowman = new Image(); OBJ.snowman.src = 'sprites/snowman.png';
 const RUN_CYCLE = [0, 1, 0, 2];   // stand, A, stand, B while on the ground
 const SALTO_FRAMES = 54;          // length of the salto after stomping a turtle (full flip during the flight)
 const STRATO_V = -19;             // stomp launch speed: high enough to reach the stratosphere
@@ -162,11 +164,16 @@ canvas.addEventListener('pointerdown', e => {
 
 function spawn() {
   const r = Math.random();
-  if (r < 0.55) {
+  if (r < 0.45) {
     const s = 36 + Math.floor(Math.random() * 14);
     obstacles.push({ type: 'crate', x: W + 10, y: GROUND - s, w: s, h: s, passed: false });
-  } else {
+  } else if (r < 0.7) {
     obstacles.push({ type: 'turtle', x: W + 10, y: GROUND - 28, w: 56, h: 28, passed: false, t: 0 });
+  } else if (r < 0.85) {
+    obstacles.push({ type: 'lava', x: W + 10, y: GROUND - 22, w: 90, h: 22, passed: false });
+  } else {
+    // friendly snowman: no collision, says hello as you pass
+    obstacles.push({ type: 'snowman', x: W + 10, y: GROUND - 110, w: 76, h: 110, passed: true });
   }
 }
 
@@ -258,6 +265,24 @@ function drawBackground() {
     ell(x + 20, GROUND + 52, 7, 2.5); ctx.fill();
     ell(x + 44, GROUND + 70, 4, 2); ctx.fill();
   }
+  if (bonusFrames > 0) drawRainbowGround();
+}
+
+// Bonus-round ground: static rainbow rings (colors never change) that scroll with the world
+const RAINBOW = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
+function drawRainbowGround() {
+  const top = GROUND, h = H - GROUND;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, top, W, h); ctx.clip();
+  ctx.fillStyle = '#6b4a2b'; ctx.fillRect(0, top, W, h);
+  const spacing = 200, off = (frame * speed * 0.6) % spacing;
+  for (let cx = -spacing + (spacing - off); cx < W + spacing; cx += spacing) {
+    for (let i = 0; i < RAINBOW.length; i++) {        // big ring first, smaller rings on top
+      ctx.fillStyle = RAINBOW[i];
+      ctx.beginPath(); ctx.arc(cx, top + 40, 150 - i * 14, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function drawCloud(x, y, s) {
@@ -583,6 +608,27 @@ function drawCoin(o) {
   if (OBJ.coin.complete) ctx.drawImage(OBJ.coin, o.x, by, o.w, o.h);
 }
 
+// ---------- lava and snowman ----------
+function drawLava(o) {
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ell(o.x + o.w / 2, GROUND + 2, o.w / 2, 3); ctx.fill();
+  if (OBJ.lava.complete) ctx.drawImage(OBJ.lava, o.x - 20, GROUND - 34, o.w + 40, 34);
+}
+
+function drawSnowman(o) {
+  if (OBJ.snowman.complete) ctx.drawImage(OBJ.snowman, o.x, GROUND - 110, 76, 110);
+  // speech bubble while the monkey is near
+  if (!(o.x > monkey.x - 120 && o.x < monkey.x + 360)) return;
+  const text = character === 'capybara' ? 'Hello capybara!' : 'Hello monkey!';
+  ctx.font = 'bold 16px sans-serif';
+  const bw = ctx.measureText(text).width + 22, bh = 30;
+  const bx = Math.min(Math.max(o.x + 38 - bw / 2, 6), W - bw - 6), by = GROUND - 110 - 44;
+  const tipX = o.x + 38;
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#222'; ctx.lineWidth = 2;
+  rr(bx, by, bw, bh, 10); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(tipX - 6, by + bh); ctx.lineTo(tipX, by + bh + 10); ctx.lineTo(tipX + 6, by + bh); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#222'; ctx.textAlign = 'center'; ctx.fillText(text, bx + bw / 2, by + 20); ctx.textAlign = 'left';
+}
+
 function drawOverlay(title, sub) {
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
@@ -629,6 +675,7 @@ function update() {
     o.x -= speed;
     if (o.type === 'turtle' || o.type === 'mole') o.t++;
     if (!o.passed && o.x + o.w < monkey.x) { o.passed = true; score++; }
+    if (o.type === 'snowman') continue;   // friendly, never hurts
     if (o.type === 'coin') {
       if (!o.dead && rect(monkey, o)) { o.dead = true; coinsGot++; score++; }
       continue;
@@ -665,6 +712,8 @@ function draw() {
     else if (o.type === 'mole') drawMole(o);
     else if (o.type === 'tub') drawTub(o);
     else if (o.type === 'coin') drawCoin(o);
+    else if (o.type === 'lava') drawLava(o);
+    else if (o.type === 'snowman') drawSnowman(o);
     else drawTurtle(o);
   }
   drawHero(monkey);
@@ -679,7 +728,7 @@ function draw() {
 
   if (bonusFrames > 0) {
     ctx.textAlign = 'center'; ctx.font = 'bold 30px sans-serif';
-    ctx.fillStyle = `hsl(${(frame * 8) % 360},100%,60%)`;
+    ctx.fillStyle = '#ffd34d';
     ctx.fillText('BONUS ROUND!', W / 2, 60);
     ctx.textAlign = 'left';
   }
